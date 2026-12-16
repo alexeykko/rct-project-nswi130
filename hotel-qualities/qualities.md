@@ -73,3 +73,42 @@
 - **Architecture change:**
   - Define an explicit API contract for the existing JSON/HTTPS communication, covering required fields, identifiers, date/time formats and validation errors.
   - No chagnges for the components diagram (Maybe give access to the database for Accounting Service... Do we need any shared business logic?)
+
+## 7. Scalability: Many housekeepers starting room cleaning at the same time
+
+- **Source:** Housekeepers starting their shift.
+- **Stimulus:** ~100 housekeepers open the housekeeping module at the same time and click "Start cleaning" on different rooms, including rooms targeted by more than once at the same moment.
+- **Artifact:** Housekeeping Service: Cleaning Record Manager, Cleaning Room Database Wrapper, Room Database.
+- **Environment:** Normal operation, peak load at the start of a shift.
+- **Response:**
+  - The system still creates cleaning records and updates room statuses correctly.
+  - Two housekeepers cannot create two active cleaning records for the same room.
+  - The housekeeping dashboard stays usable and does not show database errors to users.
+- **Measure:**
+  - 100 concurrent housekeepers can start cleaning.
+  - 95% of "Start cleaning" requests finish in <= 2s.
+  - 0 duplicate active cleaning records for the same room.
+  - Less than 0.1% of requests fail because of database errors.
+- **Architecture change:**
+  - No C4 change. `Cleaning Record Manager` already has the rule "prevent multiple roomkeepers from starting separate active cleaning records for the same room", and `Cleaning Room Database Wrapper` already owns database access.
+  - No new container, component, relationship is needed.
+
+## 8. Reliability: Schedule emails are not lost when the mail server is down during "Publish"
+
+- **Source:** Scheduler(trigger) and external Mail server.
+- **Stimulus:** Scheduler clicks "Publish", but the external Mail server is down or times out.
+- **Artifact:** Schedule Manager, Schedule Mailer, Scheduling Main Hotel Database Wrapper, Main Hotel Database, external mail server.
+- **Environment:** Normal operation, during schedule publishing.
+- **Response:**
+  - Shifts are still marked as published and the scheduler still gets a success notification.
+  - Emails are not lost: they are stored as pending and retried automatically until the Mail server is reachable again.
+  - Affected employees eventually get one email per publish - no missing emails, no duplicates.
+- **Measure:**
+  - 100% of schedule emails are delivered when the Mail server is reachable again.
+  - 0 lost emails after a Mail server outage of up to 1 hour.
+  - 0 duplicate emails per publish.
+  - The scheduler's Publish action still finishes in <= 3s even when the Mail server is down.
+- **Architecture change:**
+  - New component `Mail Dispatcher` inside the Administration & Scheduling Service, and new table in Main Hotel Database - Outbox.
+  - `Schedule Mailer` no longer calls SMTP directly, it writes pending schedule emails to the Outbox and returns. `Mail Dispatcher` polls the Outbox, sends via the external Mail server, and marks emails as sent or failed.
+  - New relationships: `Schedule Mailer` -> `Scheduling Main Hotel Database Wrapper` (write pending emails to Outbox), `Mail Dispatcher` -> `Scheduling Main Hotel Database Wrapper` (read/update Outbox), `Mail Dispatcher` -> `Mail server` (SMTP). Old relationship `Schedule Mailer` -> `Mail server` removed.
