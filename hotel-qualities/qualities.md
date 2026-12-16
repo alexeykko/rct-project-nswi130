@@ -71,5 +71,5 @@
   - 100% of agreed contract test cases pass for attendance retrieval and finalized correction submission.
   - The Accounting Service can access 100% of the data created by the Administration & Scheduling Service, and vice versa, through agreed API contracts.
 - **Architecture change:**
-  - Define an explicit API contract for the existing JSON/HTTPS communication, covering required fields, identifiers, date/time formats and validation errors. Tactic: adhere to standards.
-  - Add mapping and schema validation to the existing Rest API client and validate incoming correction requests in the Hotel Data API. Keep format conversion outside attendance calculation logic. Tactic: use an intermediary.
+  - Define an explicit API contract for the existing JSON/HTTPS communication, covering required fields, identifiers, date/time formats and validation errors.
+  - No chagnges for the components diagram (Maybe give access to the database for Accounting Service... Do we need any shared business logic?)
