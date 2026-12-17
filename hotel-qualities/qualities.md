@@ -1,9 +1,35 @@
 # Quality requirements – Hotel Management System
 
-1. availability - adding new employee - db mulfunction - 2s downtime (add cache + retry)
-2. performance - manager downloads 100 paychecks for `n` department/employees and it finishes in +/-5s - max loss 3%
+## 1. Availability: Adding a new employee during a temporary database malfunction
+- **Source:** Administrator (triggering registration) and Main Hotel Database (experiencing some fault)
+- **Stimulus:** Administrator submits a new employee registration form, but the `Main Hotel Database` becomes temporarily unavailable (connection failure / timeout) during the duplicate check or save operation.
+- **Artifact:** Administration & Scheduling Service (`Registration Form Manager`, `Employee registration form validator`, `Administrative Main Hotel Database Wrapper`), `Main Hotel Database`
+- **Environment:** Normal operation
+- **Response:**
+  - The temporary database fault is detected and masked from the administrator without returning an error.
+  - Duplicate/lookup checks can still be served from a cache, and the write operation is temporarily buffered in cache until the database recovers.
+  - Once the database is reachable again, the new employee record is persisted, confirmation emails are triggered, and the fault and recovery are logged for monitoring.
+- **Measure:**
+  - The system transparently masks a database downtime of up to 2 seconds (fault does not become a user-visible failure).
+  - 100% of registration requests submitted during a <= 2s malfunction succeed without data loss or duplicate employee records.
+  - 100% of temporary DB faults and retry attempts are logged (and reported to the application monitor).
+- **Architecture change:**
+  - The current `Administrative Main Hotel Database Wrapper` only performs a single retry after 500 ms, which is insufficient.I should be able to handle configurable retries with bigger delays (covering at least 2–3s) and timeouts (*fault recovery – retry*, *fault detection – timeout*).
+  - Introduce an **Employee Cache** component used by `Administrative Main Hotel Database Wrapper` to cache data for duplicate checks and temporarily buffer pending registrations if the DB write is delayed. Some reads can be also handled by reading from cache.
 
+## 2. Performance: Batch download of 100 paychecks for a department
 
+- **Source:** Accountant (via `Accounting Web App`)
+- **Stimulus:** Request (e.g., at the end of the monthly payroll cycle) to download 100 paychecks at once for a department or selected group of employees.
+- **Artifact:** Accounting Service (`Payroll export`, `Payroll Database Wrapper`), `Payroll Database` (and `Accounting Dashboard` in `Accounting Web App`)
+- **Environment:** Normal operation (end-of-month payroll closing)
+- **Response:**
+  - The `Accounting Service` fetches payroll records in a batch, renders the 100 downloadable paychecks (e.g., PDFs packaged as a single archive), and returns them to the accountant.
+- **Measure:**
+  - The full batch download of 100 paychecks completes in 5 seconds (+/- 0.5s jitter).
+  - At most 3% of individual paycheck export tasks may fail on the first attempt or miss the 5s window (with automatic retry so that 0% of paychecks are permanently lost).
+- **Architecture change:**
+  - No C4 diagram change (no new container, component, or relationship) is needed. The existing architecture already isolates payroll data in a dedicated `Payroll Database` (and payroll records are already calculated, so `Payroll export` does not need to call `Hotel Data API` or re-run `Employee attendance calculator` during download). (Performance can be improved internally with parallelism in `Payroll export` for rendering the 100 paycheck documents; and `Payroll Database Wrapper` could fetch all 100 records in one query - but not sure if these aren't just internal details)
 
 ## 3. Security: Accountant modifies recorded hours worked
 
